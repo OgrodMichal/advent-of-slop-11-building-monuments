@@ -1,29 +1,35 @@
-# My Advent of AI Slop entry
+# Dachshund Enlightening the World
 
-A template for [Advent of AI Slop](https://advent-of-slop.quesma.com): one small web page a day, 1 to 24 December
-2026, built with any AI tool and published on your own GitHub Pages. One copy of this template per day.
+Day 11 of [Advent of AI Slop](https://advent-of-slop.quesma.com/day/11/), "Building monuments": build a monument
+to someone or something you are grateful for.
 
-1. **Use this template** (the green button above) to make your own copy. Owner: you. Visibility: public. Name: the
-   one shown behind the day's door, such as `advent-of-slop-01-living-fishtank`.
-2. Switch on publishing, as below.
-3. Tell your coding agent what you want to build, and give it the instructions shown next to the day's idea.
+A bronze statue of a dachshund on its own island in New York Harbor, in the manner of the Statue of Liberty. The
+skyline stands behind it and the Staten Island ferries pass by. Drag to look around.
 
-## Publishing
+Live: https://ogrodmichal.github.io/advent-of-slop-11-building-monuments/
 
-Every push to `main` publishes the page at `https://<you>.github.io/<repository>/`. GitHub needs it switched on
-once per repository:
+## Sources
 
-- **Settings > Pages > Source: GitHub Actions**
-- or, with the GitHub CLI: `gh api -X POST "repos/{owner}/{repo}/pages" -f build_type=workflow`
+All in `public/textures/`:
 
-If a "Publish" run failed before that, open it in the **Actions** tab and press **Re-run all jobs**.
+- Bronze: [Rusty Metal 02](https://polyhaven.com/a/rusty_metal_02), Poly Haven, CC0.
+- Pedestal: [Medieval Blocks 05](https://polyhaven.com/a/medieval_blocks_05), Poly Haven, CC0.
+- Star fort: [Defense Wall](https://polyhaven.com/a/defense_wall), Poly Haven, CC0.
+- Island: [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock), Poly Haven, CC0.
+- Sky and light: [Qwantani Late Afternoon (Pure Sky)](https://polyhaven.com/a/qwantani_late_afternoon_puresky),
+  Poly Haven, CC0.
+- Water ripples: `waternormals.jpg` from the [three.js examples](https://github.com/mrdoob/three.js/tree/dev/examples/textures), MIT.
 
-## More
+The dog, the island, the skyline and the ferries are built in code with [three.js](https://threejs.org); there are
+no 3D model files.
 
-Step by step, from no GitHub account at all: [how to start](https://advent-of-slop.quesma.com/start/).
+## How it was made
 
-It is Vite and TypeScript with pnpm, and a workflow that publishes every push to `main`. What you build is yours
-to choose. Details for you and your agent: [AGENTS.md](AGENTS.md).
+- Model: Claude Fable 5.2 (`claude-fable-5-2`).
+- Agent: Claude Code.
+- Tokens: not recorded.
+
+## Commands
 
 ```sh
 pnpm install

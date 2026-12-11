@@ -3,20 +3,80 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>My Advent of AI Slop entry</title>
-    <meta name="description" content="Made for Advent of AI Slop, December 2026." />
+    <title>Dachshund Enlightening the World</title>
+    <meta
+      name="description"
+      content="A bronze monument to the dachshund on its own island in New York Harbor, with the skyline behind and the Staten Island ferries passing by."
+    />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="My Advent of AI Slop entry" />
-    <meta property="og:description" content="Made for Advent of AI Slop, December 2026." />
+    <meta property="og:title" content="Dachshund Enlightening the World" />
+    <meta
+      property="og:description"
+      content="A bronze monument to the dachshund on its own island in New York Harbor, with the skyline behind and the Staten Island ferries passing by."
+    />
     <meta property="og:url" content="%VITE_SITE_URL%/" />
     <meta property="og:image" content="%VITE_SITE_URL%/preview.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E🌭%3C/text%3E%3C/svg%3E" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #9fb0bb;
+        font-family: Georgia, 'Times New Roman', serif;
+      }
+      #app,
+      #app canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+      }
+      #caption {
+        position: fixed;
+        left: 20px;
+        bottom: 18px;
+        right: 20px;
+        color: #fff;
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+        pointer-events: none;
+      }
+      #caption h1 {
+        margin: 0 0 4px;
+        font-size: clamp(20px, 3.2vw, 34px);
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      #caption p {
+        margin: 0;
+        font-size: clamp(13px, 1.5vw, 16px);
+        font-style: italic;
+        opacity: 0.92;
+      }
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #9fb0bb;
+        color: #fff;
+        font-size: 18px;
+        font-style: italic;
+      }
+    </style>
     <script type="module" src="./src/badge.ts"></script>
     <script type="module" src="./src/main.ts"></script>
   </head>
   <body>
     <!-- day: the day of December this was made for, 1 to 24. name: the title of that day. -->
-    <advent-badge day="1" name="Living fishtank"></advent-badge>
+    <advent-badge day="11" name="Building monuments"></advent-badge>
     <main id="app"></main>
+    <div id="caption">
+      <h1>Dachshund Enlightening the World</h1>
+      <p>A monument to the long dog, with gratitude. Drag to look around.</p>
+    </div>
+    <div id="loading">Casting the bronze…</div>
   </body>
 </html>
