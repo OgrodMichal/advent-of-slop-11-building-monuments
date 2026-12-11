@@ -81,13 +81,13 @@ export async function loadGround(url: string): Promise<Ground> {
   return { land: (x, z) => channel(x, z, 1) > 127, green: (x, z) => channel(x, z, 0) > 127 };
 }
 
-type Region = 'manhattan' | 'jersey' | 'brooklyn' | 'staten' | 'none';
+type Region = 'manhattan' | 'jersey' | 'brooklyn' | 'staten' | 'governors' | 'none';
 
 const EAST_RIVER: LL[] = [[40.699, -74.006], [40.706, -73.996], [40.71, -73.978], [40.73, -73.966], [40.75, -73.962], [40.778, -73.936]];
 
 /** Which shore a point belongs to, from the lines of the Hudson and the East River. */
 function regionOf(lat: number, lon: number): Region {
-  if (inBox({ west: -74.027, south: 40.684, east: -74.01, north: 40.694 }, lat, lon)) return 'none'; // Governors Island
+  if (inBox({ west: -74.027, south: 40.684, east: -74.01, north: 40.694 }, lat, lon)) return 'governors';
   if (inBox({ west: -74.046, south: 40.696, east: -74.035, north: 40.702 }, lat, lon)) return 'none'; // Ellis Island
   if (lat < 40.6445 && lon < -74.045) return 'staten';
   if (lat < 40.699) return lon < -74.03 ? 'jersey' : 'brooklyn';
@@ -171,7 +171,7 @@ class Blocks {
       this.pos.push(p.x, p.y, p.z);
       this.nor.push(n.x, n.y, n.z);
       this.col.push(color.r, color.g, color.b);
-      this.uv.push(0, 0);
+      this.uv.push((p.x - cx + (p.z - cz)) / this.tile, p.y / this.tile);
     }
     this.idx.push(base, base + 1, base + 2);
   }
@@ -337,7 +337,7 @@ export function buildCity(loadTexture: (file: string, srgb: boolean) => THREE.Te
   const roofsCore = new Blocks(1, (x, z) => photoUV(CORE, x, z));
   const WHITE = new THREE.Color(0xffffff);
   const plain = new Blocks();
-  const mirror = new Blocks();
+  const mirror = new Blocks(5);
 
   const roofTints = [0x4a4a48, 0x5c5b57, 0x3f4144, 0x6b6861, 0x57504a].map((h) => new THREE.Color(h));
   const dark = new THREE.Color(0x3c4044);
@@ -379,6 +379,7 @@ export function buildCity(loadTexture: (file: string, srgb: boolean) => THREE.Te
     jersey: THREE.MathUtils.degToRad(-10),
     brooklyn: THREE.MathUtils.degToRad(20),
     staten: THREE.MathUtils.degToRad(15),
+    governors: THREE.MathUtils.degToRad(-35),
     none: 0,
   };
   const turnOf = (x: number, z: number): number => TURN[regionOf(...toLL(x, z))];
@@ -475,6 +476,7 @@ export function buildCity(loadTexture: (file: string, srgb: boolean) => THREE.Te
   fill('jersey', jerseyHeight);
   fill('brooklyn', brooklynHeight);
   fill('staten', statenHeight);
+  fill('governors', (_lat, _lon, r) => (r() < 0.25 ? 0 : 1.8 + r() * 1.6));
 
   // The landmarks.
   for (const m of LANDMARKS) {
@@ -550,12 +552,31 @@ export function buildCity(loadTexture: (file: string, srgb: boolean) => THREE.Te
     lamps.push(material);
     city.add(walls[key].mesh(material));
   }
+  // One World Trade's plain mirror glass gets the same lit floors, and a beacon on its spire.
+  const mirrorGlass = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.95,
+    roughness: 0.1,
+    emissive: 0xffffff,
+    emissiveMap: litWindows,
+    emissiveIntensity: 0,
+  });
+  mirrorGlass.userData.glow = 1.3;
+  const beacon = new THREE.MeshStandardMaterial({ color: 0x555555, emissive: 0xfff4e0, emissiveIntensity: 0 });
+  beacon.userData.glow = 6;
+  lamps.push(mirrorGlass, beacon);
+  {
+    const [bx, bz] = ll(40.7127, -74.0134);
+    const light = new THREE.Mesh(new THREE.BoxGeometry(0.9, 21, 0.9), beacon);
+    light.position.set(bx, BASE + 83.5 + 3.6 + 10.5, bz);
+    city.add(light);
+  }
   city.userData.lamps = lamps;
   city.add(
     roofs.mesh(new THREE.MeshStandardMaterial({ map: loadTexture('aerial/wide.jpg', true), roughness: 0.95 })),
     roofsCore.mesh(new THREE.MeshStandardMaterial({ map: loadTexture('aerial/core.jpg', true), roughness: 0.95 })),
     plain.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })),
-    mirror.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.95, roughness: 0.1 })),
+    mirror.mesh(mirrorGlass),
   );
 
   // Castle Williams on Governors Island.

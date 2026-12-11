@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Water } from 'three/addons/objects/Water.js';
 import { Atmosphere, type WeatherName } from './atmosphere';
 import { buildCity, FERRY_ROUTE, loadGround, mulberry32 } from './city';
+import { createVisitors } from './visitors';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -494,6 +495,7 @@ function sailFerries(t: number): void {
 }
 
 world.add(buildIsland());
+const moveVisitors = createVisitors(world, lamps);
 manager.itemStart('city');
 loadGround(TEX + 'aerial/wide_mask.png')
   .then((ground) => {
@@ -682,6 +684,7 @@ renderer.setAnimationLoop(() => {
   last = t;
 
   sailFerries(t);
+  moveVisitors(t);
 
   if (!userHasMoved) placeCamera(t);
   controls.update();
