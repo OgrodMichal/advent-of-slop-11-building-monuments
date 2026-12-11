@@ -167,6 +167,8 @@ export interface AtmosphereParts {
   /** Materials whose `emissiveIntensity` follows the dark: windows, floodlit things. */
   lamps: THREE.MeshStandardMaterial[];
   floodlights: THREE.SpotLight[];
+  /** The visible shafts of the floodlights: brighter the darker and the hazier it is. */
+  beams: THREE.MeshBasicMaterial[];
 }
 
 export class Atmosphere {
@@ -424,6 +426,7 @@ export class Atmosphere {
     const dark = Math.max(1 - smooth(-0.05, 0.18, s), overcast * w.dark * 0.45);
     for (const m of parts.lamps) m.emissiveIntensity = dark * (m.userData.glow as number);
     for (const f of parts.floodlights) f.intensity = dark * (f.userData.glow as number);
+    for (const b of parts.beams) b.opacity = dark * (0.05 + Math.min(0.2, w.fog * 45));
 
     // --- rain and snow
     const fall = (obj: THREE.LineSegments | THREE.Points, amount: number, vel: [number, number, number], alpha: number): void => {

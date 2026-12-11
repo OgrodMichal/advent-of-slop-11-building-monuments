@@ -534,17 +534,60 @@ const waterUniforms = water.material.uniforms as Record<string, THREE.IUniform>;
 if (waterUniforms.size) waterUniforms.size.value = 0.12;
 scene.add(water);
 
-// Floodlights on the monument, for the night.
-const floodlights = [-1, 1].map((side) => {
-  const lamp = new THREE.SpotLight(0xffd9a0, 0, 90, 0.5, 0.6, 1.6);
-  lamp.position.set(side * 20, 6, 22).applyAxisAngle(Y_AXIS, FACING);
-  lamp.target.position.set(0, 24, 0);
-  lamp.userData.glow = 900;
-  scene.add(lamp, lamp.target);
+// Spotlights around the fort, pointing up at the monument. They come on as it gets dark.
+const beamMaterial = new THREE.MeshBasicMaterial({
+  map: canvasTexture(8, 128, (c) => {
+    const g = c.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, '#ffe2b0');
+    g.addColorStop(0.5, '#4d4130');
+    g.addColorStop(1, '#000000');
+    c.fillStyle = g;
+    c.fillRect(0, 0, 8, 128);
+  }),
+  transparent: true,
+  opacity: 0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  fog: false,
+});
+const lensMaterial = new THREE.MeshStandardMaterial({ color: 0x333333, emissive: 0xffe2b0, emissiveIntensity: 0 });
+lensMaterial.userData.glow = 9;
+lamps.push(lensMaterial);
+const housingMaterial = new THREE.MeshStandardMaterial({ color: 0x1e2022, metalness: 0.6, roughness: 0.5 });
+const SPOT_ANGLE = 0.34;
+const floodlights = [0, 1, 2, 3, 4, 5].map((i) => {
+  // Six fixtures on the points of the star fort: three for each flank of the dog.
+  const around = FACING + ((i + 0.5) / 6) * Math.PI * 2;
+  const aim = new THREE.Vector3(i % 3 === 1 ? 0 : i % 3 === 0 ? 9 : -9, 23.5, 0).applyAxisAngle(Y_AXIS, FACING);
+  const fixture = new THREE.Group();
+  fixture.position.set(Math.cos(around) * 21, 5.1, -Math.sin(around) * 21);
+  fixture.lookAt(aim);
+
+  const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.55, 1.5, 16).rotateX(Math.PI / 2), housingMaterial);
+  housing.position.z = 0.75;
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.68, 20), lensMaterial);
+  lens.position.z = 1.52;
+  const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1, 0.3), housingMaterial);
+  yoke.position.set(0, -0.6, 0.6);
+  const reach = fixture.position.distanceTo(aim) + 7;
+  const shaft = new THREE.ConeGeometry(Math.tan(SPOT_ANGLE) * reach, reach, 28, 1, true);
+  shaft.translate(0, -reach / 2, 0).rotateX(-Math.PI / 2);
+  const beam = new THREE.Mesh(shaft, beamMaterial);
+  beam.position.z = 1.5;
+  fixture.add(housing, lens, yoke, beam);
+
+  const lamp = new THREE.SpotLight(0xffe2b0, 0, 90, SPOT_ANGLE, 0.55, 1.5);
+  lamp.position.copy(fixture.position);
+  lamp.target.position.copy(aim);
+  lamp.userData.glow = 520;
+  scene.add(fixture, lamp, lamp.target);
   return lamp;
 });
 
-const atmosphere = new Atmosphere({ renderer, scene, camera, sun, target: TARGET, water: waterUniforms, lamps, floodlights });
+const atmosphere = new Atmosphere({
+  renderer, scene, camera, sun, target: TARGET, water: waterUniforms, lamps, floodlights, beams: [beamMaterial],
+});
 
 // Weather and time controls.
 const weatherPick = document.querySelector<HTMLSelectElement>('#weather');
