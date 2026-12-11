@@ -36,73 +36,78 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-const outline = (pts: LL[]): XZ[] => pts.map(([lat, lon]) => ll(lat, lon));
+// ---------- the ground, from USGS aerial photographs ----------
 
-function inside(poly: XZ[], x: number, z: number): boolean {
-  let hit = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i];
-    const b = poly[j];
-    if (!a || !b) continue;
-    if (a[1] > z !== b[1] > z && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0]) hit = !hit;
-  }
-  return hit;
+interface Box {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+const WIDE: Box = { west: -74.2, south: 40.58, east: -73.9, north: 40.778 };
+const CORE: Box = { west: -74.065, south: 40.675, east: -73.985, north: 40.725 };
+
+const inBox = (b: Box, lat: number, lon: number, margin = 0): boolean =>
+  lat > b.south + margin && lat < b.north - margin && lon > b.west + margin && lon < b.east - margin;
+
+/** Where a point falls on a photograph, 0 to 1, v up towards north. */
+const photoUV = (b: Box, x: number, z: number): [number, number] => {
+  const [lat, lon] = toLL(x, z);
+  return [(lon - b.west) / (b.east - b.west), (lat - b.south) / (b.north - b.south)];
+};
+
+export interface Ground {
+  land(x: number, z: number): boolean;
+  green(x: number, z: number): boolean;
 }
 
-// ---------- the map ----------
+/** Reads the mask made from the wide photograph: green channel is land, red is vegetation. */
+export async function loadGround(url: string): Promise<Ground> {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (ctx === null) throw new Error('No 2d canvas');
+  ctx.drawImage(img, 0, 0);
+  const { data, width, height } = ctx.getImageData(0, 0, img.width, img.height);
+  const channel = (x: number, z: number, c: number): number => {
+    const [u, v] = photoUV(WIDE, x, z);
+    if (u < 0 || u >= 1 || v <= 0 || v > 1) return 0;
+    return data[(Math.floor((1 - v) * height) * width + Math.floor(u * width)) * 4 + c] ?? 0;
+  };
+  return { land: (x, z) => channel(x, z, 1) > 127, green: (x, z) => channel(x, z, 0) > 127 };
+}
 
-const MANHATTAN = outline([
-  [40.7003, -74.015], [40.701, -74.017], [40.7055, -74.019], [40.712, -74.0175], [40.718, -74.0165],
-  [40.7215, -74.0135], [40.7255, -74.012], [40.729, -74.0115], [40.742, -74.0095], [40.749, -74.0085],
-  [40.757, -74.005], [40.763, -74.001], [40.773, -73.994], [40.778, -73.9905], [40.778, -73.944],
-  [40.765, -73.948], [40.7585, -73.959], [40.748, -73.968], [40.743, -73.9715], [40.735, -73.9745],
-  [40.729, -73.9715], [40.719, -73.974], [40.711, -73.9775], [40.709, -73.992], [40.7075, -74.001],
-  [40.705, -74.0035], [40.703, -74.007], [40.7005, -74.0125],
-]);
+type Region = 'manhattan' | 'jersey' | 'brooklyn' | 'staten' | 'none';
 
-const JERSEY = outline([
-  [40.778, -74.011], [40.745, -74.025], [40.735, -74.027], [40.727, -74.032], [40.716, -74.032],
-  [40.711, -74.037], [40.7075, -74.034], [40.703, -74.039], [40.696, -74.05], [40.6905, -74.053],
-  [40.685, -74.062], [40.68, -74.068], [40.672, -74.072], [40.669, -74.064], [40.666, -74.07],
-  [40.6635, -74.066], [40.661, -74.068], [40.656, -74.082], [40.648, -74.095], [40.643, -74.11],
-  [40.643, -74.2], [40.778, -74.2],
-]);
+const EAST_RIVER: LL[] = [[40.699, -74.006], [40.706, -73.996], [40.71, -73.978], [40.73, -73.966], [40.75, -73.962], [40.778, -73.936]];
 
-const BROOKLYN = outline([
-  [40.778, -73.938], [40.76, -73.95], [40.74, -73.96], [40.72, -73.965], [40.705, -73.975],
-  [40.7045, -73.989], [40.7035, -73.996], [40.699, -74.0], [40.692, -74.003], [40.685, -74.012],
-  [40.676, -74.019], [40.668, -74.018], [40.665, -74.005], [40.655, -74.02], [40.645, -74.028],
-  [40.635, -74.038], [40.62, -74.042], [40.608, -74.035], [40.6, -74.02], [40.58, -74.0],
-  [40.58, -73.9], [40.778, -73.9],
-]);
+/** Which shore a point belongs to, from the lines of the Hudson and the East River. */
+function regionOf(lat: number, lon: number): Region {
+  if (inBox({ west: -74.027, south: 40.684, east: -74.01, north: 40.694 }, lat, lon)) return 'none'; // Governors Island
+  if (inBox({ west: -74.046, south: 40.696, east: -74.035, north: 40.702 }, lat, lon)) return 'none'; // Ellis Island
+  if (lat < 40.6445 && lon < -74.045) return 'staten';
+  if (lat < 40.699) return lon < -74.03 ? 'jersey' : 'brooklyn';
+  if (lon < -74.025 + (lat - 40.7) * 0.385) return 'jersey';
+  let river = -73.936;
+  for (let i = 0; i < EAST_RIVER.length - 1; i++) {
+    const a = EAST_RIVER[i];
+    const b = EAST_RIVER[i + 1];
+    if (a && b && lat >= a[0] && lat <= b[0]) river = a[1] + ((lat - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+  }
+  return lon < river ? 'manhattan' : 'brooklyn';
+}
 
-const STATEN = outline([
-  [40.647, -74.11], [40.6445, -74.0725], [40.64, -74.071], [40.628, -74.072], [40.606, -74.056],
-  [40.59, -74.065], [40.58, -74.07], [40.58, -74.2], [40.64, -74.2], [40.64, -74.15],
-]);
-
-const GOVERNORS = outline([
-  [40.6935, -74.0165], [40.6915, -74.012], [40.688, -74.0125], [40.6845, -74.019], [40.685, -74.023],
-  [40.6885, -74.023], [40.692, -74.0205],
-]);
-
-const ELLIS = outline([[40.7003, -74.0425], [40.7003, -74.038], [40.6978, -74.038], [40.6978, -74.0425]]);
-
-const PARKS: XZ[][] = [
-  outline([[40.7045, -74.0185], [40.7045, -74.014], [40.7012, -74.0138], [40.7005, -74.0152], [40.7012, -74.0172]]), // The Battery
-  outline([[40.7681, -73.9819], [40.7644, -73.973], [40.7778, -73.9634], [40.7778, -73.9748]]), // Central Park
-  outline([
-    [40.7068, -74.037], [40.703, -74.0395], [40.696, -74.0503], [40.6908, -74.0535], [40.69, -74.064],
-    [40.7, -74.06], [40.706, -74.05],
-  ]), // Liberty State Park
-  outline([[40.69, -74.0215], [40.6885, -74.013], [40.6848, -74.019], [40.6852, -74.0228]]), // Governors Island, south
-];
+const BASE = 0.45; // height of the land above the water
 
 /** Whitehall Terminal to St. George, bowing west of Governors Island as the real boats do. */
-export const FERRY_ROUTE: XZ[] = outline([
+export const FERRY_ROUTE: XZ[] = ([
   [40.7006, -74.0131], [40.6965, -74.019], [40.689, -74.0285], [40.674, -74.042], [40.657, -74.059],
   [40.6452, -74.0712],
-]);
+] as LL[]).map(([lat, lon]) => ll(lat, lon));
 
 // ---------- geometry builder ----------
 
@@ -113,7 +118,8 @@ class Blocks {
   private col: number[] = [];
   private idx: number[] = [];
 
-  constructor(private tile = 1) {}
+  /** `project`, when given, maps the photograph onto every face by where it stands. */
+  constructor(private tile = 1, private project?: (x: number, z: number) => [number, number]) {}
 
   private quad(a: number[], b: number[], c: number[], d: number[], n: number[], uw: number, uh: number, color: THREE.Color): void {
     const base = this.pos.length / 3;
@@ -122,8 +128,12 @@ class Blocks {
       this.nor.push(...n);
       this.col.push(color.r, color.g, color.b);
     }
-    const t = this.tile;
-    this.uv.push(0, 0, uw / t, 0, uw / t, uh / t, 0, uh / t);
+    if (this.project) {
+      for (const p of [a, b, c, d]) this.uv.push(...this.project(p[0] ?? 0, p[2] ?? 0));
+    } else {
+      const t = this.tile;
+      this.uv.push(0, 0, uw / t, 0, uw / t, uh / t, 0, uh / t);
+    }
     this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
 
@@ -315,17 +325,17 @@ const statenHeight: HeightFn = (lat, lon, rand) => {
   return 1.5 + rand() * 1.5 + stGeorge * 9 * rand();
 };
 
-const governorsHeight: HeightFn = (_lat, _lon, rand) => (rand() < 0.5 ? 0 : 2 + rand() * 1.5);
-
 // ---------- build ----------
 
-export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.Group {
+export function buildCity(loadTexture: (file: string, srgb: boolean) => THREE.Texture, ground: Ground): THREE.Group {
   const city = new THREE.Group();
   const rand = mulberry32(2026);
 
   const walls = {} as Record<StyleKey, Blocks>;
   for (const key of Object.keys(STYLES) as StyleKey[]) walls[key] = new Blocks(STYLES[key].tile);
-  const roofs = new Blocks();
+  const roofs = new Blocks(1, (x, z) => photoUV(WIDE, x, z));
+  const roofsCore = new Blocks(1, (x, z) => photoUV(CORE, x, z));
+  const WHITE = new THREE.Color(0xffffff);
   const plain = new Blocks();
   const mirror = new Blocks();
 
@@ -342,14 +352,16 @@ export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.G
     const floor = style.tile / style.rows;
     const colour = new THREE.Color(tint ?? pickFrom(style.tints)).multiplyScalar(0.74 + rand() * 0.2);
     const roofColour = pickFrom(roofTints);
-    let y = 1;
+    const [lat0, lon0] = toLL(x, z);
+    const roof = inBox(CORE, lat0, lon0, 0.002) ? roofsCore : roofs;
+    let y = BASE;
     let topW = 1;
     let topD = 1;
     for (const [w0, d0, h0] of tiers) {
       const w = Math.max(bay * 2, Math.round(w0 / bay) * bay);
       const d = Math.max(bay * 2, Math.round(d0 / bay) * bay);
       const h = Math.max(floor * 2, Math.round(h0 / floor) * floor);
-      walls[key].box(x, y, z, w, h, d, colour, rot, roofs, roofColour);
+      walls[key].box(x, y, z, w, h, d, colour, rot, roof, WHITE);
       y += h;
       topW = w;
       topD = d;
@@ -362,11 +374,14 @@ export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.G
     return y;
   };
 
-  const turnOf = (x: number, z: number): number => {
-    if (inside(MANHATTAN, x, z)) return THREE.MathUtils.degToRad(-29);
-    if (inside(JERSEY, x, z)) return THREE.MathUtils.degToRad(-10);
-    return THREE.MathUtils.degToRad(20);
+  const TURN: Record<Region, number> = {
+    manhattan: THREE.MathUtils.degToRad(-29),
+    jersey: THREE.MathUtils.degToRad(-10),
+    brooklyn: THREE.MathUtils.degToRad(20),
+    staten: THREE.MathUtils.degToRad(15),
+    none: 0,
   };
+  const turnOf = (x: number, z: number): number => TURN[regionOf(...toLL(x, z))];
 
   const styleFor = (h: number): StyleKey => {
     const r = rand();
@@ -378,25 +393,17 @@ export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.G
   const marks = LANDMARKS.map((m) => ll(m.at[0], m.at[1]));
   const nearLandmark = (x: number, z: number, r: number): boolean =>
     marks.some(([mx, mz]) => (mx - x) ** 2 + (mz - z) ** 2 < r * r);
-  const inPark = (x: number, z: number): boolean => PARKS.some((p) => inside(p, x, z));
 
-  /** Covers a landmass with city blocks on a street grid turned by `rot`. */
-  const fill = (land: XZ[], rot: number, heightAt: HeightFn, reach = 1600): void => {
+  /** Covers one shore with city blocks on a street grid turned by `rot`, wherever the photograph shows built land. */
+  const fill = (name: Region, heightAt: HeightFn, reach = 1600): void => {
+    const rot = TURN[name];
     const c = Math.cos(rot);
     const s = Math.sin(rot);
     const world = (u: number, v: number): XZ => [u * c + v * s, -u * s + v * c];
-    let u0 = Infinity;
-    let u1 = -Infinity;
-    let v0 = Infinity;
-    let v1 = -Infinity;
-    for (const [x, z] of land) {
-      const u = x * c - z * s;
-      const v = x * s + z * c;
-      u0 = Math.min(u0, u);
-      u1 = Math.max(u1, u);
-      v0 = Math.min(v0, v);
-      v1 = Math.max(v1, v);
-    }
+    let u0 = -Infinity;
+    let u1 = Infinity;
+    let v0 = -Infinity;
+    let v1 = Infinity;
     const bw = 48; // block, across town
     const bd = 13; // block, along the avenue
     const stepU = bw + 7;
@@ -412,9 +419,9 @@ export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.G
         const far = Math.hypot(x, z);
         if (far > reach) continue;
         const corners: XZ[] = [world(u - bw / 2, v - bd / 2), world(u + bw / 2, v - bd / 2), world(u + bw / 2, v + bd / 2), world(u - bw / 2, v + bd / 2)];
-        if (!inside(land, x, z) || corners.some(([px, pz]) => !inside(land, px, pz) || inPark(px, pz))) continue;
-        if (inPark(x, z) || nearLandmark(x, z, 8)) continue;
         const [lat, lon] = toLL(x, z);
+        if (regionOf(lat, lon) !== name || !ground.land(x, z) || ground.green(x, z)) continue;
+        if (corners.some(([px, pz]) => !ground.land(px, pz)) || nearLandmark(x, z, 8)) continue;
         const h = heightAt(lat, lon, rand);
         if (h <= 0) continue;
 
@@ -464,11 +471,10 @@ export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.G
     }
   };
 
-  fill(MANHATTAN, THREE.MathUtils.degToRad(-29), manhattanHeight, 2000);
-  fill(JERSEY, THREE.MathUtils.degToRad(-10), jerseyHeight);
-  fill(BROOKLYN, THREE.MathUtils.degToRad(20), brooklynHeight);
-  fill(STATEN, THREE.MathUtils.degToRad(15), statenHeight);
-  fill(GOVERNORS, THREE.MathUtils.degToRad(-20), governorsHeight);
+  fill('manhattan', manhattanHeight, 2000);
+  fill('jersey', jerseyHeight);
+  fill('brooklyn', brooklynHeight);
+  fill('staten', statenHeight);
 
   // The landmarks.
   for (const m of LANDMARKS) {
@@ -500,8 +506,8 @@ export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.G
     const [ex, ez] = ll(40.6992, -74.0397);
     building(ex, ez, 0, 'brick', [[24, 9, 4.2]], 0xd9a48f, false);
     for (const [dx, dz] of [[-8, -3], [8, -3], [-8, 3], [8, 3]] as XZ[]) {
-      plain.box(ex + dx, 1, ez + dz, 2.4, 7, 2.4, brickRed);
-      plain.pyramid(ex + dx, 8, ez + dz, 2.8, 2.8, 2.2, new THREE.Color(COPPER));
+      plain.box(ex + dx, BASE, ez + dz, 2.4, 7, 2.4, brickRed);
+      plain.pyramid(ex + dx, BASE + 7, ez + dz, 2.8, 2.8, 2.2, new THREE.Color(COPPER));
     }
     const [tx, tz] = ll(40.7072, -74.0352);
     building(tx, tz, THREE.MathUtils.degToRad(-10), 'brick', [[22, 10, 4.5]], 0xd9a48f, false);
@@ -513,7 +519,7 @@ export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.G
     city.add(
       walls[key].mesh(
         new THREE.MeshStandardMaterial({
-          map: loadTexture(`facades/${style.file}.jpg`),
+          map: loadTexture(`facades/${style.file}.jpg`, true),
           vertexColors: true,
           metalness: style.metalness,
           roughness: style.roughness,
@@ -522,7 +528,8 @@ export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.G
     );
   }
   city.add(
-    roofs.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 })),
+    roofs.mesh(new THREE.MeshStandardMaterial({ map: loadTexture('aerial/wide.jpg', true), roughness: 0.95 })),
+    roofsCore.mesh(new THREE.MeshStandardMaterial({ map: loadTexture('aerial/core.jpg', true), roughness: 0.95 })),
     plain.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })),
     mirror.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.95, roughness: 0.1 })),
   );
@@ -534,45 +541,37 @@ export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.G
       new THREE.CylinderGeometry(7, 7, 3.2, 32),
       new THREE.MeshStandardMaterial({ color: 0x8a5a45, roughness: 0.95 }),
     );
-    fort.position.set(x, 2.6, z);
+    fort.position.set(x, BASE + 1.6, z);
     city.add(fort);
   }
 
-  // Land.
-  const land = (pts: XZ[], colour: number, top = 1): void => {
-    const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false });
+  // The ground: the photographs themselves, cut out along the shore.
+  const photo = (b: Box, name: string, y: number): void => {
+    const [x0, z0] = ll(b.south, b.west);
+    const [x1, z1] = ll(b.north, b.east);
+    const geo = new THREE.PlaneGeometry(x1 - x0, z0 - z1);
     geo.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colour, roughness: 1 }));
-    mesh.position.y = top - 3;
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({
+        map: loadTexture(`aerial/${name}.jpg`, true),
+        alphaMap: loadTexture(`aerial/${name}_mask.png`, false),
+        alphaTest: 0.5,
+        roughness: 1,
+      }),
+    );
+    mesh.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
     city.add(mesh);
   };
-  land(MANHATTAN, 0x4c4e4a);
-  land(JERSEY, 0x4e5048);
-  land(BROOKLYN, 0x4e4e49);
-  land(STATEN, 0x46563a);
-  land(GOVERNORS, 0x55604a);
-  land(ELLIS, 0x5d6650);
-  for (const p of PARKS) land(p, 0x3d5a2c, 1.12);
-
-  // Staten Island's hills.
-  for (const [lat, lon, r, h] of [[40.612, -74.1, 240, 20], [40.628, -74.09, 180, 15], [40.6, -74.13, 300, 24]] as number[][]) {
-    const [x, z] = ll(lat ?? 0, lon ?? 0);
-    const hill = new THREE.Mesh(
-      new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0x41533a, roughness: 1 }),
-    );
-    hill.scale.set(r ?? 1, h ?? 1, r ?? 1);
-    hill.position.set(x, 1, z);
-    city.add(hill);
-  }
+  photo(WIDE, 'wide', BASE);
+  photo(CORE, 'core', BASE + 0.04);
 
   // Bridges.
   city.add(
-    suspensionBridge(ll(40.7078, -73.999), ll(40.7045, -73.9948), { towerH: 17, deckY: 8.2, width: 5.2, colour: 0x8b7b68, stone: true }), // Brooklyn
-    suspensionBridge(ll(40.7092, -73.9925), ll(40.7056, -73.9886), { towerH: 20.5, deckY: 8.6, width: 7.5, colour: 0x5f7896, stone: false }), // Manhattan
-    suspensionBridge(ll(40.715, -73.9752), ll(40.7122, -73.969), { towerH: 19, deckY: 8.4, width: 7, colour: 0x7c7f82, stone: false }), // Williamsburg
-    suspensionBridge(ll(40.6055, -74.052), ll(40.6078, -74.037), { towerH: 42, deckY: 14, width: 7, colour: 0x8e9ea8, stone: false }), // Verrazzano
+    suspensionBridge(ll(40.70721, -73.99797), ll(40.70461, -73.99457), { towerH: 17, deckY: 8.2, width: 5.2, colour: 0x8b7b68, stone: true }), // Brooklyn
+    suspensionBridge(ll(40.70883, -73.99148), ll(40.70518, -73.98922), { towerH: 20.5, deckY: 8.6, width: 7.5, colour: 0x5f7896, stone: false }), // Manhattan
+    suspensionBridge(ll(40.71442, -73.97522), ll(40.71273, -73.9698), { towerH: 19, deckY: 8.4, width: 7, colour: 0x7c7f82, stone: false }), // Williamsburg
+    suspensionBridge(ll(40.6041, -74.05278), ll(40.60857, -74.03828), { towerH: 42, deckY: 14, width: 7, colour: 0x8e9ea8, stone: false }), // Verrazzano
   );
 
   return city;
@@ -582,7 +581,7 @@ export function buildCity(loadTexture: (file: string) => THREE.Texture): THREE.G
 function oneWorldTrade(x: number, z: number, rot: number, mirror: Blocks, plain: Blocks): void {
   const glass = new THREE.Color(0xbcd4e6);
   const w = 12.6;
-  const base = 1;
+  const base = BASE;
   const podium = 11;
   const top = 83.5;
   mirror.box(x, base, z, w, podium, w, new THREE.Color(0xa9c0d2), rot);

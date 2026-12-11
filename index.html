@@ -55,6 +55,10 @@
         font-style: italic;
         opacity: 0.92;
       }
+      #caption a {
+        color: inherit;
+        pointer-events: auto;
+      }
       #loading {
         position: fixed;
         inset: 0;
@@ -75,7 +79,7 @@
     <main id="app"></main>
     <div id="caption">
       <h1>Dachshund Enlightening the World</h1>
-      <p>A monument to the long dog, with gratitude. Drag to look around.</p>
+      <p>A monument to the long dog, with gratitude. Drag to look around. <a id="mapLink" href="?map">See the harbor from above</a></p>
     </div>
     <div id="loading">Casting the bronze…</div>
   </body>

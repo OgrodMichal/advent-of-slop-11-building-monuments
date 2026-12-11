@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { Water } from 'three/addons/objects/Water.js';
-import { buildCity, FERRY_ROUTE, mulberry32 } from './city';
+import { buildCity, FERRY_ROUTE, loadGround, mulberry32 } from './city';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -478,7 +478,11 @@ function sailFerries(t: number): void {
   });
 }
 
-world.add(buildIsland(), buildCity((file) => tex(file, true)));
+world.add(buildIsland());
+manager.itemStart('city');
+loadGround(TEX + 'aerial/wide_mask.png')
+  .then((ground) => world.add(buildCity(tex, ground)))
+  .finally(() => manager.itemEnd('city'));
 
 // ---------- water, sky, sun ----------
 
@@ -583,6 +587,11 @@ if (new URLSearchParams(location.search).has('map')) {
   scene.fog = null;
   controls.maxDistance = 9000;
   camera.position.set(0, 4200, 1);
+  const link = document.querySelector<HTMLAnchorElement>('#mapLink');
+  if (link) {
+    link.textContent = 'Back to the statue';
+    link.href = './';
+  }
 }
 controls.addEventListener('start', () => {
   userHasMoved = true;
