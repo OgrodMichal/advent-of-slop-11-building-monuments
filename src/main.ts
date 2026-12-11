@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { Water } from 'three/addons/objects/Water.js';
+import { buildCity, FERRY_ROUTE, mulberry32 } from './city';
 
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
@@ -21,7 +22,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.5, 8000);
+const camera = new THREE.PerspectiveCamera(25, window.innerWidth / window.innerHeight, 1, 12000);
 const TARGET = new THREE.Vector3(0, 17, 0);
 
 // Everything except water and sky lives here, so the whole harbour can be turned to suit the sun in the sky picture.
@@ -29,16 +30,6 @@ const world = new THREE.Group();
 scene.add(world);
 
 // ---------- helpers ----------
-
-function mulberry32(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const manager = new THREE.LoadingManager();
 const texLoader = new THREE.TextureLoader(manager);
@@ -220,25 +211,40 @@ function buildDachshund(): THREE.Group {
 
 // ---------- the island and its monument ----------
 
+// The statue looks south-south-east, out to the harbour mouth, as the real one does.
+const FACING = -Math.PI / 3;
+
 function buildIsland(): THREE.Group {
   const island = new THREE.Group();
   const rand = mulberry32(11);
 
-  // Shoreline.
+  // Liberty Island: longer towards the north-west, the monument near its south-east end.
+  const centre = { x: -15.5, z: -15.5 };
+  const radii = (a: number): [number, number] => [
+    61 + 3 * Math.sin(a * 3 + 1) + 2 * Math.sin(a * 7 + 2),
+    39 + 2 * Math.sin(a * 5) + 1.2 * Math.sin(a * 11 + 1),
+  ];
+  const onIsland = (a: number, k: number): [number, number] => {
+    const [ra, rb] = radii(a);
+    const along = Math.cos(a) * ra * k;
+    const across = Math.sin(a) * rb * k;
+    return [centre.x + (-along + across) * Math.SQRT1_2, centre.z + (-along - across) * Math.SQRT1_2];
+  };
   const shore = new THREE.Shape();
-  const N = 72;
+  const N = 96;
   for (let i = 0; i <= N; i++) {
-    const a = (i / N) * Math.PI * 2;
-    const r = 39 + 3 * Math.sin(a * 3 + 1) + 2 * Math.sin(a * 7 + 2) + 1.2 * Math.sin(a * 13);
-    const x = Math.cos(a) * r * 1.15;
-    const y = Math.sin(a) * r * 0.9;
-    if (i === 0) shore.moveTo(x, y);
-    else shore.lineTo(x, y);
+    const [x, z] = onIsland((i / N) * Math.PI * 2, 1);
+    if (i === 0) shore.moveTo(x, -z);
+    else shore.lineTo(x, -z);
   }
   const land = new THREE.Mesh(flatExtrude(shore, 2.4, 22, 0.6), ground);
   land.position.y = -1.5;
   land.receiveShadow = true;
   island.add(land);
+
+  const monument = new THREE.Group();
+  monument.rotation.y = FACING;
+  island.add(monument);
 
   // Star fort, as under the real one.
   const star = new THREE.Shape();
@@ -255,14 +261,14 @@ function buildIsland(): THREE.Group {
   fort.position.y = 1.4;
   fort.castShadow = true;
   fort.receiveShadow = true;
-  island.add(fort);
+  monument.add(fort);
 
   const block = (w: number, h: number, d: number, y: number, mat: THREE.Material, tile: number): void => {
     const m = new THREE.Mesh(worldBox(w, h, d, tile), mat);
     m.position.y = y + h / 2;
     m.castShadow = true;
     m.receiveShadow = true;
-    island.add(m);
+    monument.add(m);
   };
   block(28, 1.8, 16, 5.0, fortStone, 9);
   block(24, 1.0, 12.6, 6.8, pedestalStone, 7);
@@ -292,204 +298,41 @@ function buildIsland(): THREE.Group {
     new THREE.MeshStandardMaterial({ map: plaqueTex, metalness: 0.9, roughness: 0.45 }),
   );
   plaque.position.set(0, 10.2, 4.85);
-  island.add(plaque);
+  monument.add(plaque);
 
-  // Trees around the fort.
+  const dog = buildDachshund();
+  dog.scale.setScalar(1.9);
+  dog.position.set(0.7, 18.25, 0);
+  monument.add(dog);
+
+  // Trees over the rest of the island.
   const treeGeo = new THREE.IcosahedronGeometry(1, 1);
   const treeMat = new THREE.MeshStandardMaterial({ color: 0x2c4420, roughness: 0.95, flatShading: true });
-  const count = 70;
+  const count = 110;
   const trees = new THREE.InstancedMesh(treeGeo, treeMat, count);
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
-  for (let i = 0; i < count; i++) {
-    const a = rand() * Math.PI * 2;
-    const r = 27 + rand() * 7;
+  let placed = 0;
+  while (placed < count) {
+    const [x, z] = onIsland(rand() * Math.PI * 2, 0.35 + Math.sqrt(rand()) * 0.55);
+    if (Math.hypot(x, z) < 26) continue;
     const s = 0.9 + rand() * 1.1;
     q.setFromAxisAngle(Y_AXIS, rand() * 6);
-    m4.compose(
-      new THREE.Vector3(Math.cos(a) * r * 1.15, 1.3 + s * 0.8, -Math.sin(a) * r * 0.9),
-      q,
-      new THREE.Vector3(s, s * (1.1 + rand() * 0.5), s),
-    );
-    trees.setMatrixAt(i, m4);
+    m4.compose(new THREE.Vector3(x, 1.3 + s * 0.8, z), q, new THREE.Vector3(s, s * (1.1 + rand() * 0.5), s));
+    trees.setMatrixAt(placed++, m4);
   }
   trees.castShadow = true;
   trees.receiveShadow = true;
   island.add(trees);
 
-  const dog = buildDachshund();
-  dog.scale.setScalar(1.9);
-  dog.position.set(0.7, 18.25, 0);
-  dog.rotation.y = 0;
-  island.add(dog);
+  // The pier where visitors land, on the Jersey side.
+  const pier = new THREE.Mesh(new THREE.BoxGeometry(22, 0.6, 3), new THREE.MeshStandardMaterial({ color: 0x6b6259, roughness: 0.9 }));
+  const [px, pz] = onIsland(Math.PI * 0.5 + Math.PI, 1.12);
+  pier.position.set(px, 0.9, pz);
+  pier.rotation.y = Math.PI / 4;
+  island.add(pier);
 
   return island;
-}
-
-// ---------- New York ----------
-
-class Blocks {
-  private pos: number[] = [];
-  private nor: number[] = [];
-  private uv: number[] = [];
-  private col: number[] = [];
-  private idx: number[] = [];
-
-  constructor(private tile: number) {}
-
-  /** A building: four walls with windows and a plain roof. */
-  box(cx: number, y0: number, cz: number, w: number, h: number, d: number, color: THREE.Color): void {
-    const x0 = cx - w / 2;
-    const x1 = cx + w / 2;
-    const z0 = cz - d / 2;
-    const z1 = cz + d / 2;
-    const y1 = y0 + h;
-    const t = this.tile;
-    const face = (a: P3, b: P3, c: P3, e: P3, n: P3, uw: number, uh: number): void => {
-      const base = this.pos.length / 3;
-      this.pos.push(...a, ...b, ...c, ...e);
-      for (let i = 0; i < 4; i++) {
-        this.nor.push(...n);
-        this.col.push(color.r, color.g, color.b);
-      }
-      this.uv.push(0, 0, uw / t, 0, uw / t, uh / t, 0, uh / t);
-      this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    };
-    face([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], w, h);
-    face([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], w, h);
-    face([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], d, h);
-    face([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], d, h);
-    face([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], 0, 0);
-  }
-
-  mesh(material: THREE.Material): THREE.Mesh {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    geo.setIndex(this.idx);
-    return new THREE.Mesh(geo, material);
-  }
-}
-
-function windowTexture(wall: string, glassA: string, glassB: string, seed: number): THREE.CanvasTexture {
-  const rand = mulberry32(seed);
-  const t = canvasTexture(256, 256, (c) => {
-    c.fillStyle = wall;
-    c.fillRect(0, 0, 256, 256);
-    for (let y = 0; y < 8; y++) {
-      for (let x = 0; x < 8; x++) {
-        const r = rand();
-        c.fillStyle = r < 0.07 ? '#f3dfa6' : r < 0.55 ? glassA : glassB;
-        c.fillRect(x * 32 + 7, y * 32 + 6, 20, 22);
-      }
-    }
-  });
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-
-function buildCity(): THREE.Group {
-  const city = new THREE.Group();
-  const rand = mulberry32(2026);
-  const glass = new Blocks(14);
-  const stone = new Blocks(11);
-  const plain = new Blocks(1000);
-
-  const glassTints = [0x9fb6c9, 0x8aa3ba, 0xb7c7d2, 0x7b93a6, 0xa9c0c4].map((h) => new THREE.Color(h));
-  const stoneTints = [0xc2a98c, 0xa88c74, 0xd0c2ad, 0x94785f, 0xb9b0a3, 0x8c6a55].map((h) => new THREE.Color(h));
-  const pick = (list: THREE.Color[]): THREE.Color => list[Math.floor(rand() * list.length)] ?? new THREE.Color(0x999999);
-  const dark = new THREE.Color(0x555a5e);
-
-  const tower = (x: number, z: number, w: number, h: number, d: number): void => {
-    const isGlass = rand() < 0.5;
-    const set = isGlass ? glass : stone;
-    const colour = pick(isGlass ? glassTints : stoneTints);
-    const steps = h > 45 && rand() < 0.6 ? 2 + Math.floor(rand() * 2) : 1;
-    let y = 1.5;
-    let ww = w;
-    let dd = d;
-    for (let s = 0; s < steps; s++) {
-      const hh = s === steps - 1 ? h - (y - 1.5) : (h * (0.45 + rand() * 0.2)) / (s + 1);
-      set.box(x, y, z, ww, hh, dd, colour);
-      y += hh;
-      ww *= 0.72;
-      dd *= 0.72;
-    }
-    if (h > 55 && rand() < 0.45) plain.box(x, y, z, 0.7, 6 + rand() * 10, 0.7, dark);
-  };
-
-  const district = (
-    n: number, x0: number, x1: number, z0: number, z1: number, hMin: number, hMax: number, peak: number, spread: number,
-  ): void => {
-    for (let i = 0; i < n; i++) {
-      const x = x0 + rand() * (x1 - x0);
-      const z = z0 + rand() * (z1 - z0);
-      const k = Math.exp(-(((x - peak) / spread) ** 2));
-      const h = hMin + (hMax - hMin) * k * rand() ** 1.6 + rand() * 6;
-      tower(x, z, 9 + rand() * 12, h, 9 + rand() * 12);
-    }
-  };
-
-  // Lower Manhattan, straight ahead across the harbour.
-  plain.box(-40, -2, -1010, 640, 3.5, 1200, new THREE.Color(0x4b4f48));
-  district(190, -340, 250, -700, -440, 12, 78, -90, 190);
-  district(45, -340, 250, -440, -420, 5, 16, 0, 400); // waterfront
-  // One tall tapered tower with a spire.
-  {
-    const c = new THREE.Color(0xa9c4d6);
-    let y = 1.5;
-    let w = 15;
-    for (let i = 0; i < 7; i++) {
-      glass.box(-150, y, -520, w, 13, w, c);
-      y += 13;
-      w -= 0.9;
-    }
-    plain.box(-150, y, -520, 3.2, 3, 3.2, dark);
-    plain.box(-150, y + 3, -520, 0.8, 24, 0.8, dark);
-  }
-  // Midtown, further up the island and hazier.
-  district(90, -150, 330, -1350, -1000, 30, 105, 120, 200);
-  {
-    const c = new THREE.Color(0xb9ad9c);
-    const steps: [number, number][] = [[26, 16], [20, 46], [15, 14], [9, 8], [4, 6]];
-    let y = 1.5;
-    for (const [w, h] of steps) {
-      stone.box(90, y, -960, w, h, w, c);
-      y += h;
-    }
-    plain.box(90, y, -960, 0.9, 14, 0.9, dark);
-  }
-
-  // Jersey City on the left, Brooklyn on the right.
-  plain.box(-850, -2, -760, 560, 3.2, 1000, new THREE.Color(0x4b4f48));
-  district(70, -1100, -590, -700, -290, 8, 55, -760, 160);
-  plain.box(820, -2, -760, 640, 3.2, 1300, new THREE.Color(0x4b4f48));
-  district(100, 520, 1100, -1100, -140, 6, 38, 600, 220);
-  // Staten Island, low and far away behind the viewer.
-  plain.box(0, -2, 2200, 2600, 6, 500, new THREE.Color(0x44503f));
-  plain.box(-300, -2, 2300, 900, 14, 400, new THREE.Color(0x44503f));
-
-  city.add(
-    glass.mesh(
-      new THREE.MeshStandardMaterial({
-        map: windowTexture('#8e9aa3', '#31475c', '#4b6680', 5),
-        vertexColors: true,
-        metalness: 0.55,
-        roughness: 0.3,
-      }),
-    ),
-    stone.mesh(
-      new THREE.MeshStandardMaterial({
-        map: windowTexture('#cdbfae', '#3a4046', '#565d63', 9),
-        vertexColors: true,
-        roughness: 0.85,
-      }),
-    ),
-    plain.mesh(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })),
-  );
-  return city;
 }
 
 // ---------- Staten Island ferries ----------
@@ -583,7 +426,7 @@ function buildFerry(): THREE.Group {
   });
   const wake = new THREE.Mesh(
     new THREE.PlaneGeometry(46, 9),
-    new THREE.MeshBasicMaterial({ map: wakeTex, transparent: true, depthWrite: false, opacity: 0.7 }),
+    new THREE.MeshBasicMaterial({ map: wakeTex, transparent: true, depthWrite: false, opacity: 0.7, side: THREE.DoubleSide }),
   );
   wake.rotation.x = -Math.PI / 2;
   wake.position.set(-L / 2 - 20, 0.12, 0);
@@ -591,30 +434,51 @@ function buildFerry(): THREE.Group {
 
   ferry.scale.setScalar(1.5);
   ferry.userData.hull = hullGroup;
+  ferry.userData.wake = wake;
   return ferry;
 }
 
-interface Route {
-  ferry: THREE.Group;
-  z: number;
-  dir: 1 | -1;
-  speed: number;
-  offset: number;
+// Whitehall Terminal, Manhattan <-> St. George, Staten Island. The boats are double-ended: they never turn round.
+const route = new THREE.CatmullRomCurve3(FERRY_ROUTE.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+const FERRY_SPEED = 9;
+const DWELL = 10;
+const LEG = route.getLength() / FERRY_SPEED;
+const CYCLE = 2 * (LEG + DWELL);
+const ferries = [0, 1, 2, 3, 4, 5, 6].map(() => buildFerry());
+for (const f of ferries) world.add(f);
+
+function sailFerries(t: number): void {
+  const glide = (s: number): number => s - Math.sin(s * Math.PI * 2) / (Math.PI * 2);
+  const point = new THREE.Vector3();
+  const tangent = new THREE.Vector3();
+  ferries.forEach((ferry, i) => {
+    const tt = (t + LEG * 0.3 + (i * CYCLE) / ferries.length) % CYCLE;
+    let u = 0;
+    let dir = 0;
+    if (tt < LEG) {
+      u = glide(tt / LEG);
+      dir = 1;
+    } else if (tt < LEG + DWELL) {
+      u = 1;
+    } else if (tt < 2 * LEG + DWELL) {
+      u = 1 - glide((tt - LEG - DWELL) / LEG);
+      dir = -1;
+    }
+    route.getPointAt(u, point);
+    route.getTangentAt(u, tangent);
+    ferry.position.copy(point);
+    ferry.rotation.y = Math.atan2(-tangent.z, tangent.x);
+    const hull = ferry.userData.hull as THREE.Group;
+    hull.position.y = Math.sin(t * 0.9 + i * 2) * 0.12;
+    hull.rotation.x = Math.sin(t * 0.7 + i * 2) * 0.012;
+    const wake = ferry.userData.wake as THREE.Mesh;
+    wake.visible = dir !== 0 && u > 0.01 && u < 0.99;
+    wake.position.x = -dir * 33;
+    wake.scale.x = dir || 1;
+  });
 }
 
-const SPAN = 1300;
-const routes: Route[] = [
-  { ferry: buildFerry(), z: -80, dir: 1, speed: 5.2, offset: 575 },
-  { ferry: buildFerry(), z: -190, dir: -1, speed: 6.0, offset: 760 },
-  { ferry: buildFerry(), z: -330, dir: 1, speed: 4.6, offset: 250 },
-  { ferry: buildFerry(), z: 150, dir: -1, speed: 5.5, offset: 150 },
-];
-for (const r of routes) {
-  if (r.dir < 0) r.ferry.rotation.y = Math.PI;
-  world.add(r.ferry);
-}
-
-world.add(buildIsland(), buildCity());
+world.add(buildIsland(), buildCity((file) => tex(file, true)));
 
 // ---------- water, sky, sun ----------
 
@@ -633,7 +497,7 @@ sun.shadow.normalBias = 0.06;
 sun.target.position.copy(TARGET);
 scene.add(sun, sun.target);
 
-const water = new Water(new THREE.PlaneGeometry(12000, 12000), {
+const water = new Water(new THREE.PlaneGeometry(40000, 40000), {
   textureWidth: 512,
   textureHeight: 512,
   waterNormals: tex('waternormals.jpg', false),
@@ -653,7 +517,7 @@ sky.mapping = THREE.EquirectangularReflectionMapping;
 sky.colorSpace = THREE.SRGBColorSpace;
 scene.background = sky;
 scene.backgroundIntensity = 1.15;
-scene.fog = new THREE.FogExp2(0xbfc7cc, 0.00065);
+scene.fog = new THREE.FogExp2(0xbfc7cc, 0.0009);
 
 let worldAngle = 0;
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -688,14 +552,14 @@ new HDRLoader(manager).setDataType(THREE.FloatType).load(TEX + 'sky.hdr', (hdr) 
     haze.g += Math.min(data[i + 1] ?? 0, 4) / width;
     haze.b += Math.min(data[i + 2] ?? 0, 4) / width;
   }
-  if (scene.fog instanceof THREE.FogExp2) scene.fog.color.copy(haze);
+  if (scene.fog instanceof THREE.FogExp2) scene.fog.color.copy(haze).multiplyScalar(0.88);
 
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   scene.environment = pmrem.fromEquirectangular(hdr).texture;
   hdr.dispose();
 
-  // Turn the harbour so the sun comes over the viewer's right shoulder, onto the dog's face.
-  const wanted = Math.atan2(0.75, 0.6);
+  // Turn the harbour so the late sun stands in the south-south-west, where it belongs.
+  const wanted = Math.atan2(-0.342, 0.94);
   worldAngle = Math.atan2(sunDir.x, sunDir.z) - wanted;
   world.rotation.y = worldAngle;
   sun.position.copy(TARGET).addScaledVector(sunDir, 200);
@@ -708,20 +572,28 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.copy(TARGET);
 controls.enableDamping = true;
 controls.enablePan = false;
-controls.minDistance = 28;
-controls.maxDistance = 190;
+controls.minDistance = 40;
+controls.maxDistance = 420;
 controls.maxPolarAngle = 1.655;
 
 let userHasMoved = false;
+// ?map shows the whole harbour from above, to check it against a real map.
+if (new URLSearchParams(location.search).has('map')) {
+  userHasMoved = true;
+  scene.fog = null;
+  controls.maxDistance = 9000;
+  camera.position.set(0, 4200, 1);
+}
 controls.addEventListener('start', () => {
   userHasMoved = true;
 });
 
+/** Stands south-west of the island and looks north-east, past the statue to the tip of Manhattan. */
 function placeCamera(t: number): void {
   const portrait = camera.aspect < 1;
-  const dist = portrait ? 150 : 80;
-  const a = -0.2 + Math.sin(t * 0.07) * 0.32;
-  camera.position.set(Math.sin(a) * dist, 6, Math.cos(a) * dist).applyAxisAngle(Y_AXIS, worldAngle);
+  const dist = portrait ? 260 : 138;
+  const bearing = THREE.MathUtils.degToRad(68 + Math.sin(t * 0.06) * 8);
+  camera.position.set(-Math.sin(bearing) * dist, 11, Math.cos(bearing) * dist).applyAxisAngle(Y_AXIS, worldAngle);
 }
 
 window.addEventListener('resize', () => {
@@ -742,16 +614,11 @@ const started = performance.now();
 renderer.setAnimationLoop(() => {
   const t = (performance.now() - started) / 1000;
 
-  for (const r of routes) {
-    const along = ((r.offset + t * r.speed) % SPAN) - SPAN / 2;
-    r.ferry.position.set(along * r.dir, 0, r.z);
-    const hull = r.ferry.userData.hull as THREE.Group;
-    hull.position.y = Math.sin(t * 0.9 + r.z) * 0.12;
-    hull.rotation.x = Math.sin(t * 0.7 + r.z) * 0.012;
-  }
+  sailFerries(t);
 
   if (waterUniforms.time) waterUniforms.time.value = t * 0.6;
   if (!userHasMoved) placeCamera(t);
   controls.update();
+  if (camera.position.y < 2) camera.position.y = 2;
   renderer.render(scene, camera);
 });
