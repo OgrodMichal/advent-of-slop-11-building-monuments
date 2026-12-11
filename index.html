@@ -59,6 +59,47 @@
         color: inherit;
         pointer-events: auto;
       }
+      #sky {
+        position: fixed;
+        right: 12px;
+        bottom: 14px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, 0.42);
+        color: #fff;
+        font: 13px/1.2 system-ui, sans-serif;
+      }
+      #sky select,
+      #sky button {
+        font: inherit;
+        color: #fff;
+        background: rgba(255, 255, 255, 0.14);
+        border: 0;
+        border-radius: 5px;
+        padding: 4px 6px;
+      }
+      #sky option {
+        color: #000;
+      }
+      #sky input {
+        width: 120px;
+      }
+      #readout {
+        min-width: 108px;
+        font-variant-numeric: tabular-nums;
+      }
+      @media (max-width: 1150px) {
+        #caption {
+          bottom: 64px;
+        }
+        #sky {
+          left: 12px;
+          justify-content: space-between;
+        }
+      }
       #loading {
         position: fixed;
         inset: 0;
@@ -80,6 +121,20 @@
     <div id="caption">
       <h1>Dachshund Enlightening the World</h1>
       <p>A monument to the long dog, with gratitude. Drag to look around. <a id="mapLink" href="?map">See the harbor from above</a></p>
+    </div>
+    <div id="sky">
+      <span id="readout"></span>
+      <select id="weather" aria-label="Weather">
+        <option value="auto">Weather: changing</option>
+        <option value="clear">Clear</option>
+        <option value="cloudy">Cloudy</option>
+        <option value="overcast">Overcast</option>
+        <option value="rain">Thunderstorm</option>
+        <option value="fog">Fog</option>
+        <option value="snow">Snow</option>
+      </select>
+      <button id="clock" type="button" aria-label="Run or stop the clock">❚❚</button>
+      <input id="hour" type="range" min="0" max="23.99" step="0.01" aria-label="Time of day" />
     </div>
     <div id="loading">Casting the bronze…</div>
   </body>

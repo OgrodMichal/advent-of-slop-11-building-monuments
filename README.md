@@ -8,7 +8,9 @@ to look around.
 
 The harbor is laid out from real coordinates, 1 unit to 5 metres: Manhattan, Jersey City, Brooklyn, Staten Island,
 Governors Island and Ellis Island are where they are, on real aerial photographs, with the better-known towers and
-the East River bridges in their places. The ferries sail the real Whitehall to St. George lane. The monument and the boats are larger than
+the East River bridges in their places. The sky is drawn in code: the sun and moon cross it, clouds drift, and the weather turns between
+clear, cloudy, overcast, thunderstorm, fog and snow; the controls at the bottom right set the weather and the hour.
+The ferries sail the real Whitehall to St. George lane. The monument and the boats are larger than
 life, about one and a half times. Add `?map` to the address to see it all from above.
 
 Live: https://ogrodmichal.github.io/advent-of-slop-11-building-monuments/
@@ -24,8 +26,6 @@ All in `public/textures/`:
 - Ground, shoreline and rooftops: aerial photographs from the [USGS National Map](https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer)
   (USGSImageryOnly), public domain. The land and park outlines are worked out from the same photographs.
 - Building fronts: Facade 001, 005, 006, 018A, 020A, 021A and 023A from [ambientCG](https://ambientcg.com/list?q=facade), CC0.
-- Sky and light: [Qwantani Late Afternoon (Pure Sky)](https://polyhaven.com/a/qwantani_late_afternoon_puresky),
-  Poly Haven, CC0.
 - Water ripples: `waternormals.jpg` from the [three.js examples](https://github.com/mrdoob/three.js/tree/dev/examples/textures), MIT.
 
 The dog, the islands, the cities, the bridges and the ferries are built in code with [three.js](https://threejs.org); there are

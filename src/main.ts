@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { Water } from 'three/addons/objects/Water.js';
+import { Atmosphere, type WeatherName } from './atmosphere';
 import { buildCity, FERRY_ROUTE, loadGround, mulberry32 } from './city';
 
 const app = document.querySelector<HTMLElement>('#app');
@@ -338,6 +338,8 @@ function buildIsland(): THREE.Group {
 // ---------- Staten Island ferries ----------
 
 const FERRY_ORANGE = '#e9741c';
+/** Materials that light up after dark. */
+const lamps: THREE.MeshStandardMaterial[] = [];
 
 function buildFerry(): THREE.Group {
   const ferry = new THREE.Group();
@@ -369,9 +371,22 @@ function buildFerry(): THREE.Group {
       c.fillStyle = '#1c2a36';
       for (let i = 0; i < n; i++) c.fillRect(i * 64 + 12, 16, 40, 30);
     });
+  const lights = (n: number): THREE.CanvasTexture =>
+    canvasTexture(64 * n, 64, (c) => {
+      c.fillStyle = '#000';
+      c.fillRect(0, 0, 64 * n, 64);
+      c.fillStyle = '#ffe2b0';
+      for (let i = 0; i < n; i++) c.fillRect(i * 64 + 12, 16, 40, 30);
+    });
+  const cabin = (n: number): THREE.MeshStandardMaterial => {
+    const m = new THREE.MeshStandardMaterial({ map: windows(n), roughness: 0.5, emissive: 0xffffff, emissiveMap: lights(n), emissiveIntensity: 0 });
+    m.userData.glow = 2.2;
+    lamps.push(m);
+    return m;
+  };
   const deck = (len: number, h: number, wid: number, y: number, n: number): void => {
-    const side = new THREE.MeshStandardMaterial({ map: windows(n), roughness: 0.5 });
-    const end = new THREE.MeshStandardMaterial({ map: windows(Math.max(2, Math.round(n / 4))), roughness: 0.5 });
+    const side = cabin(n);
+    const end = cabin(Math.max(2, Math.round(n / 4)));
     const m = new THREE.Mesh(new THREE.BoxGeometry(len, h, wid), [end, end, grey, grey, side, side]);
     m.position.y = y + h / 2;
     hullGroup.add(m);
@@ -384,7 +399,7 @@ function buildFerry(): THREE.Group {
   for (const side of [-1, 1]) {
     const house = new THREE.Mesh(
       new THREE.BoxGeometry(1.8, 0.95, 2.4),
-      new THREE.MeshStandardMaterial({ map: windows(3), roughness: 0.5 }),
+      cabin(3),
     );
     house.position.set(side * 5.6, 4.2, 0);
     hullGroup.add(house);
@@ -481,12 +496,15 @@ function sailFerries(t: number): void {
 world.add(buildIsland());
 manager.itemStart('city');
 loadGround(TEX + 'aerial/wide_mask.png')
-  .then((ground) => world.add(buildCity(tex, ground)))
+  .then((ground) => {
+    const city = buildCity(tex, ground);
+    lamps.push(...(city.userData.lamps as THREE.MeshStandardMaterial[]));
+    world.add(city);
+  })
   .finally(() => manager.itemEnd('city'));
 
-// ---------- water, sky, sun ----------
+// ---------- water, sun, sky ----------
 
-const sunDir = new THREE.Vector3(0.5, 0.4, 0.6).normalize();
 const sun = new THREE.DirectionalLight(0xfff0dc, 3.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -505,7 +523,7 @@ const water = new Water(new THREE.PlaneGeometry(40000, 40000), {
   textureWidth: 512,
   textureHeight: 512,
   waterNormals: tex('waternormals.jpg', false),
-  sunDirection: sunDir.clone(),
+  sunDirection: new THREE.Vector3(0, 1, 0),
   sunColor: 0xfff2dd,
   waterColor: 0x0f3038,
   distortionScale: 2.6,
@@ -516,59 +534,53 @@ const waterUniforms = water.material.uniforms as Record<string, THREE.IUniform>;
 if (waterUniforms.size) waterUniforms.size.value = 0.12;
 scene.add(water);
 
-const sky = texLoader.load(TEX + 'sky.jpg');
-sky.mapping = THREE.EquirectangularReflectionMapping;
-sky.colorSpace = THREE.SRGBColorSpace;
-scene.background = sky;
-scene.backgroundIntensity = 1.15;
-scene.fog = new THREE.FogExp2(0xbfc7cc, 0.0009);
-
-let worldAngle = 0;
-const pmrem = new THREE.PMREMGenerator(renderer);
-new HDRLoader(manager).setDataType(THREE.FloatType).load(TEX + 'sky.hdr', (hdr) => {
-  // Find the sun in the sky picture, so the light, the shadows and the glitter on the water agree with it.
-  const { data, width, height } = hdr.image as { data: Float32Array; width: number; height: number };
-  const stride = data.length / (width * height);
-  let best = -1;
-  let bestX = 0;
-  let bestY = 0;
-  for (let y = 0; y < height / 2; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * stride;
-      const lum = (data[i] ?? 0) + (data[i + 1] ?? 0) + (data[i + 2] ?? 0);
-      if (lum > best) {
-        best = lum;
-        bestX = x;
-        bestY = y;
-      }
-    }
-  }
-  const phi = ((bestX + 0.5) / width - 0.5) * Math.PI * 2;
-  const lat = (0.5 - (bestY + 0.5) / height) * Math.PI;
-  sunDir.set(Math.cos(lat) * Math.cos(phi), Math.sin(lat), Math.cos(lat) * Math.sin(phi)).normalize();
-
-  // Haze takes the colour of the sky just above the horizon.
-  const haze = new THREE.Color(0, 0, 0);
-  const row = Math.floor(height * 0.47);
-  for (let x = 0; x < width; x++) {
-    const i = (row * width + x) * stride;
-    haze.r += Math.min(data[i] ?? 0, 4) / width;
-    haze.g += Math.min(data[i + 1] ?? 0, 4) / width;
-    haze.b += Math.min(data[i + 2] ?? 0, 4) / width;
-  }
-  if (scene.fog instanceof THREE.FogExp2) scene.fog.color.copy(haze).multiplyScalar(0.88);
-
-  hdr.mapping = THREE.EquirectangularReflectionMapping;
-  scene.environment = pmrem.fromEquirectangular(hdr).texture;
-  hdr.dispose();
-
-  // Turn the harbour so the late sun stands in the south-south-west, where it belongs.
-  const wanted = Math.atan2(-0.342, 0.94);
-  worldAngle = Math.atan2(sunDir.x, sunDir.z) - wanted;
-  world.rotation.y = worldAngle;
-  sun.position.copy(TARGET).addScaledVector(sunDir, 200);
-  if (waterUniforms.sunDirection) (waterUniforms.sunDirection.value as THREE.Vector3).copy(sunDir);
+// Floodlights on the monument, for the night.
+const floodlights = [-1, 1].map((side) => {
+  const lamp = new THREE.SpotLight(0xffd9a0, 0, 90, 0.5, 0.6, 1.6);
+  lamp.position.set(side * 20, 6, 22).applyAxisAngle(Y_AXIS, FACING);
+  lamp.target.position.set(0, 24, 0);
+  lamp.userData.glow = 900;
+  scene.add(lamp, lamp.target);
+  return lamp;
 });
+
+const atmosphere = new Atmosphere({ renderer, scene, camera, sun, target: TARGET, water: waterUniforms, lamps, floodlights });
+
+// Weather and time controls.
+const weatherPick = document.querySelector<HTMLSelectElement>('#weather');
+const hourSlider = document.querySelector<HTMLInputElement>('#hour');
+const clockButton = document.querySelector<HTMLButtonElement>('#clock');
+const readout = document.querySelector<HTMLElement>('#readout');
+weatherPick?.addEventListener('change', () => {
+  atmosphere.weather = weatherPick.value as WeatherName | 'auto';
+});
+hourSlider?.addEventListener('input', () => {
+  atmosphere.hour = Number(hourSlider.value);
+  atmosphere.clockRunning = false;
+  if (clockButton) clockButton.textContent = '▶';
+});
+clockButton?.addEventListener('click', () => {
+  atmosphere.clockRunning = !atmosphere.clockRunning;
+  clockButton.textContent = atmosphere.clockRunning ? '❚❚' : '▶';
+});
+{
+  // ?weather=rain&hour=21 opens on a chosen sky.
+  const query = new URLSearchParams(location.search);
+  const wanted = query.get('weather');
+  if (wanted && weatherPick && [...weatherPick.options].some((o) => o.value === wanted)) {
+    weatherPick.value = wanted;
+    atmosphere.weather = wanted as WeatherName;
+    atmosphere.settle();
+  }
+  const hour = Number(query.get('hour') ?? NaN);
+  if (hourSlider) hourSlider.value = String(atmosphere.hour);
+  if (hour >= 0 && hour < 24) {
+    atmosphere.hour = hour;
+    if (hourSlider) hourSlider.value = String(hour);
+    atmosphere.clockRunning = false;
+    if (clockButton) clockButton.textContent = '▶';
+  }
+}
 
 // ---------- camera ----------
 
@@ -584,8 +596,8 @@ let userHasMoved = false;
 // ?map shows the whole harbour from above, to check it against a real map.
 if (new URLSearchParams(location.search).has('map')) {
   userHasMoved = true;
-  scene.fog = null;
-  controls.maxDistance = 9000;
+  atmosphere.hazeOff = true;
+  controls.maxDistance = 7000;
   camera.position.set(0, 4200, 1);
   const link = document.querySelector<HTMLAnchorElement>('#mapLink');
   if (link) {
@@ -602,7 +614,7 @@ function placeCamera(t: number): void {
   const portrait = camera.aspect < 1;
   const dist = portrait ? 260 : 138;
   const bearing = THREE.MathUtils.degToRad(68 + Math.sin(t * 0.06) * 8);
-  camera.position.set(-Math.sin(bearing) * dist, 11, Math.cos(bearing) * dist).applyAxisAngle(Y_AXIS, worldAngle);
+  camera.position.set(-Math.sin(bearing) * dist, 11, Math.cos(bearing) * dist);
 }
 
 window.addEventListener('resize', () => {
@@ -620,14 +632,23 @@ manager.onError = (url) => {
 };
 
 const started = performance.now();
+let last = 0;
 renderer.setAnimationLoop(() => {
   const t = (performance.now() - started) / 1000;
+  const dt = Math.min(t - last, 0.1);
+  last = t;
 
   sailFerries(t);
 
-  if (waterUniforms.time) waterUniforms.time.value = t * 0.6;
   if (!userHasMoved) placeCamera(t);
   controls.update();
   if (camera.position.y < 2) camera.position.y = 2;
+  atmosphere.update(dt, t);
+  if (hourSlider && atmosphere.clockRunning) hourSlider.value = String(atmosphere.hour);
+  if (readout) {
+    const h = Math.floor(atmosphere.hour);
+    const m = Math.floor((atmosphere.hour - h) * 60);
+    readout.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} · ${atmosphere.weatherNow}`;
+  }
   renderer.render(scene, camera);
 });

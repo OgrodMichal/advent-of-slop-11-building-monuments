@@ -514,19 +514,43 @@ export function buildCity(loadTexture: (file: string, srgb: boolean) => THREE.Te
     plain.pyramid(tx, 5.5, tz, 6, 6, 5, new THREE.Color(0x4f5a55), THREE.MathUtils.degToRad(-10));
   }
 
+  // Lit windows for the night: a scatter of warm and cool panes, laid over every facade.
+  const litCanvas = document.createElement('canvas');
+  litCanvas.width = litCanvas.height = 256;
+  const lit = litCanvas.getContext('2d');
+  if (lit) {
+    lit.fillStyle = '#000';
+    lit.fillRect(0, 0, 256, 256);
+    const paneColours = ['#ffd9a0', '#ffe8c4', '#fff4e0', '#d6e6ff', '#ffc978'];
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        if (rand() > 0.38) continue;
+        lit.fillStyle = pickFrom(paneColours);
+        lit.globalAlpha = 0.45 + rand() * 0.55;
+        lit.fillRect(x * 16 + 4, y * 16 + 4, 9, 9);
+      }
+    }
+  }
+  const litWindows = new THREE.CanvasTexture(litCanvas);
+  litWindows.wrapS = litWindows.wrapT = THREE.RepeatWrapping;
+  litWindows.colorSpace = THREE.SRGBColorSpace;
+  const lamps: THREE.MeshStandardMaterial[] = [];
   for (const key of Object.keys(STYLES) as StyleKey[]) {
     const style: Style = STYLES[key];
-    city.add(
-      walls[key].mesh(
-        new THREE.MeshStandardMaterial({
-          map: loadTexture(`facades/${style.file}.jpg`, true),
-          vertexColors: true,
-          metalness: style.metalness,
-          roughness: style.roughness,
-        }),
-      ),
-    );
+    const material = new THREE.MeshStandardMaterial({
+      map: loadTexture(`facades/${style.file}.jpg`, true),
+      vertexColors: true,
+      metalness: style.metalness,
+      roughness: style.roughness,
+      emissive: 0xffffff,
+      emissiveMap: litWindows,
+      emissiveIntensity: 0,
+    });
+    material.userData.glow = 1.6;
+    lamps.push(material);
+    city.add(walls[key].mesh(material));
   }
+  city.userData.lamps = lamps;
   city.add(
     roofs.mesh(new THREE.MeshStandardMaterial({ map: loadTexture('aerial/wide.jpg', true), roughness: 0.95 })),
     roofsCore.mesh(new THREE.MeshStandardMaterial({ map: loadTexture('aerial/core.jpg', true), roughness: 0.95 })),
